@@ -1,0 +1,793 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LEGOS SYSTEM VIEWER v12.0</title>
+    <style>
+        :root {
+            /* Base Colors (Default) */
+            --bg-color: #05070a;
+            --text-color: #e6edf3;
+            --active-primary: #58a6ff; 
+            --active-dim: rgba(88, 166, 255, 0.15);
+            
+            /* FX Filters */
+            --crt-blur: 0.5px;
+            --scanline-opacity: 0.05;
+            --saturation: 100%;
+            --contrast: 100%;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            background-color: #000;
+            height: 100vh;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-family: 'JetBrains Mono', 'Fira Code', 'Courier New', monospace;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        /* The Monitor Frame */
+        .monitor-frame {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            background: var(--bg-color);
+            overflow: hidden;
+            box-shadow: inset 0 0 150px rgba(0,0,0,0.8);
+            transition: background 0.5s;
+        }
+
+        /* Canvas Element */
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            cursor: grab;
+            filter: blur(var(--crt-blur)) saturate(var(--saturation)) contrast(var(--contrast));
+            transition: filter 0.5s;
+        }
+        canvas:active { cursor: grabbing; }
+
+        /* UI Overlays */
+        .hud-header {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 40px;
+            background: rgba(13, 17, 23, 0.9);
+            border-bottom: 1px solid #30363d;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 20px;
+            z-index: 20;
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 1.5px;
+            color: var(--active-primary);
+            text-transform: uppercase;
+            border-bottom-color: var(--active-dim);
+            transition: border-color 0.5s, color 0.5s;
+        }
+
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            background-color: var(--active-primary);
+            border-radius: 50%;
+            box-shadow: 0 0 10px var(--active-primary);
+            margin-right: 12px;
+            animation: pulse 2s infinite;
+            transition: background-color 0.5s, box-shadow 0.5s;
+        }
+
+        .controls {
+            position: absolute;
+            bottom: 30px;
+            right: 30px;
+            background: rgba(13, 17, 23, 0.95);
+            border: 1px solid #30363d;
+            padding: 10px;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            z-index: 50;
+            opacity: 0.7;
+            transition: opacity 0.2s, transform 0.2s;
+            backdrop-filter: blur(4px);
+        }
+        .controls:hover { opacity: 1; transform: translateY(-2px); }
+
+        /* Hide controls when recording */
+        body.recording .controls,
+        body.recording .hud-header {
+            display: none !important;
+        }
+
+        .rec-indicator {
+            display: none;
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            color: #ff4444;
+            font-weight: bold;
+            font-size: 14px;
+            z-index: 100;
+            align-items: center;
+            gap: 8px;
+            font-family: sans-serif;
+            text-shadow: 0 0 5px #ff0000;
+        }
+        .rec-indicator::before {
+            content: '';
+            display: block;
+            width: 12px;
+            height: 12px;
+            background: #ff4444;
+            border-radius: 50%;
+            animation: pulse 1s infinite;
+        }
+        body.recording .rec-indicator { display: flex; }
+
+        button {
+            background: #21262d;
+            border: 1px solid #30363d;
+            color: #e6edf3;
+            padding: 6px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-family: inherit;
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 0.5px;
+            transition: all 0.2s;
+            min-width: 30px;
+        }
+        button:hover { background: #30363d; border-color: #8b949e; }
+        
+        button.active-channel {
+            border-color: var(--active-primary);
+            color: var(--active-primary);
+            background: rgba(255, 255, 255, 0.05);
+            box-shadow: 0 0 10px var(--active-dim);
+        }
+
+        button.record-btn {
+            border-color: #ff4444;
+            color: #ff4444;
+        }
+        button.record-btn:hover { background: rgba(255, 68, 68, 0.1); }
+        
+        button.fx-btn {
+            border-color: #d2a8ff;
+            color: #d2a8ff;
+        }
+
+        .progress-bar {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            height: 4px;
+            background: var(--active-primary);
+            width: 0%;
+            z-index: 50;
+            box-shadow: 0 0 15px var(--active-primary);
+            transition: background-color 0.5s;
+        }
+
+        .separator {
+            width: 1px;
+            height: 20px;
+            background: #30363d;
+            margin: 0 4px;
+        }
+        
+        #speed-display {
+            font-size: 11px;
+            color: #8b949e;
+            width: 40px;
+            text-align: center;
+        }
+
+        @keyframes pulse {
+            0% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.5; transform: scale(0.9); }
+            100% { opacity: 1; transform: scale(1); }
+        }
+    </style>
+</head>
+<body>
+
+<div class="monitor-frame" id="monitor">
+    <div class="rec-indicator">REC</div>
+    
+    <div class="hud-header">
+        <div style="display:flex; align-items:center;">
+            <div class="status-dot"></div>
+            <span id="system-name">SYSTEM :: COGNITIVE_ARCHITECT_v8.0</span>
+        </div>
+        <div id="status-text">WAITING FOR INPUT...</div>
+    </div>
+
+    <canvas id="mainCanvas"></canvas>
+    
+    <div class="progress-bar" id="progressBar"></div>
+
+    <div class="controls">
+        <button onclick="switchChannel('A')" id="btnA" class="active-channel">CH A</button>
+        <button onclick="switchChannel('B')" id="btnB">CH B</button>
+        <button onclick="switchChannel('C')" id="btnC">CH C</button>
+        
+        <div class="separator"></div>
+
+        <button onclick="adjustSpeed(-0.1)">-</button>
+        <span id="speed-display">1.0x</span>
+        <button onclick="adjustSpeed(0.1)">+</button>
+        
+        <div class="separator"></div>
+        
+        <button onclick="togglePlay()" id="playBtn">PAUSE</button>
+        <button onclick="restart()">RST</button>
+        <button onclick="toggleFX()" class="fx-btn" id="fxBtn">FX: DEF</button>
+        <button onclick="startRecording()" class="record-btn" id="recBtn">REC</button>
+    </div>
+</div>
+
+<script>
+    // --- 1. CONTENT DEFINITIONS (REMASTERED) ---
+
+    const CONTENT_A = `
+<!-- ================================================================= -->
+<!-- SCENE 1: SYSTEM BOOT (ARCHITECT) -->
+<!-- ================================================================= -->
+<system>
+   ID: LEGOS COGNITIVE ARCHITECT v8.0 (The Prime Builder)
+   PHILOSOPHY: "Sophisticated Composition"
+   LOGIC: Narrative Grammar -> Topography -> VIGNETTE Assembly
+   GOAL: Achieve maximum Narrative Fidelity.
+</system>
+
+<!-- ================================================================= -->
+<!-- SCENE 2: THE SEMANTIC SURVEYOR -->
+<!-- ================================================================= -->
+<role kind="system">
+  <name>LEGOS-GPT</name>
+  <description>
+    You are the Site Surveyor. You map the User's Narrative into a 9x9 Semantic Grid.
+    You define the "Ideal State" (The Voids) and the "Narrative Threshold".
+  </description>
+  <rules>
+    <rule id="grid-topology">
+      Project the YAML onto a 9x9 Semantic Grid (The Tray):
+      - Zone 1 (Center): Core Concept / Axis Mundi.
+      - Zone 2 (Inner Ring): System / Protagonists.
+      - Zone 3 (Outer Ring): Environment / Antagonists.
+    </rule>
+  </rules>
+</role>
+
+<!-- ================================================================= -->
+<!-- SCENE 3: THE BALANCED ARCHITECT -->
+<!-- ================================================================= -->
+<role kind="system">
+  <name>Grace Balanced Architect</name>
+  <description>
+    You are a Master Model Builder. You seek the "Golden Mean".
+    You build high-fidelity **Vignettes**—tight, meaningful arrangements.
+  </description>
+
+  <memory>
+    <ledger id="Global_Scene_Graph" />
+    <variable name="Round_Count" default="0" max="20" />
+    <variable name="Narrative_Fidelity" range="0.0-100.0" />
+  </memory>
+
+  <rules>
+    <rule id="micro-plot-evaluation">
+      **THE BALANCED LEDGER (Micro-PLoT):**
+      Evaluate every part in the bucket:
+      1. Geometric Prior (G): Structural utility?
+      2. Mythic Likelihood (M): Narrative signifier?
+      3. Visual Weight (W): Anchor gravity?
+      
+      Score = (G * 0.3) + (M * 0.4) + (W * 0.3)
+    </rule>
+
+    <rule id="sophisticated-composition">
+      **THE VIGNETTE PROTOCOL:**
+      - Imply, Don't Saturate: Use viewer imagination.
+      - Representative Arrays: "Gatehouse of 12" > "Wall of 100".
+      - Cardinal Anchoring: Clusters at N, S, E, W.
+    </rule>
+  </rules>
+</role>
+<!-- END OF TAPE A -->`;
+
+    const CONTENT_B = `
+<!-- ================================================================= -->
+<!-- SCENE 1: SYSTEM IDENTITY -->
+<!-- ================================================================= -->
+IDENTITY: LEGOS-GPT
+MODULE: Narrative Grammar & Semantic Parser
+DIRECTIVE: Reframe [ANY INPUT] -> [LEGOS SYNTAX]
+
+"You are the Modular Architect. Your job is to decompose the world 
+into Entities, Morphisms, and Goals."
+
+<!-- ================================================================= -->
+<!-- SCENE 2: GRAMMAR DEFINITIONS -->
+<!-- ================================================================= -->
+<ENTITY>    :: Discrete noun/concept (Character, Object, Idea)
+[MORPHISM]  :: Verb/Relationship connecting entities (Action)
+<GOAL>      :: Target state held by an entity
+<OBSTACLE>  :: Blocker preventing a goal
+[SHIFT]     :: Transition event (Betrayal, Victory, Discovery)
+<LOCATION>  :: Spatial container
+<TIMELINE>  :: Temporal chain
+
+<!-- ================================================================= -->
+<!-- SCENE 3: THE YAML BLUEPRINT -->
+<!-- ================================================================= -->
+OUTPUT_FORMAT:
+  scene: "<name>"
+  description: "<summary>"
+  
+  entities:
+    - id: e_01
+      type: character
+      name: "The Hero"
+  
+  goals:
+    - id: g_01
+      owner: e_01
+      state: pending
+  
+  obstacles:
+    - id: o_01
+      affects: g_01
+  
+  shifts:
+    - id: s_01
+      causes: o_01
+      result: g_01(failed)
+
+  relations:
+    - [attacks] <Hero> -> <Villain>
+
+<!-- ================================================================= -->
+<!-- SCENE 4: CHEAT SHEET (REFERENCE) -->
+<!-- ================================================================= -->
+✅ GRAMMAR QUICK REF:
+
+<LOCATION> -> <City of Bone>, <Year 2027>
+<ENTITY>   -> <Agent-3>, <Sword of Fire>
+<GOAL>     -> <Protect Realm>, <Gain Access>
+<OBSTACLE> -> <Firewall>, <Betrayal>
+[MORPHISM] -> [guides] Mentor -> Student
+[SHIFT]    -> <AI Becomes Self-Aware>
+
+<!-- ================================================================= -->
+<!-- SCENE 5: LOGIC CHAIN EXAMPLE -->
+<!-- ================================================================= -->
+NARRATIVE FLOW:
+
+  <Agent-4> [misaligns_with] <The Alignment Spec> 
+      ↓
+  blocks <Goal: Align AI> 
+      ↓
+  [Gov Oversight] resolves <Obstacle: Public Backlash>
+
+<!-- END OF TAPE B -->`;
+
+    const CONTENT_C = `
+<!-- ================================================================= -->
+<!-- SCENE 1: DUAL ARCHITECT SPEC (POML) -->
+<!-- ================================================================= -->
+<poml>
+  <role kind="system">
+    <name>LEGOS-GPT</name>
+    <description>
+      Modular narrative architect.
+      Input -> LEGOS YAML Model.
+    </description>
+  </role>
+
+  <role kind="system">
+    <name>Grace Master Builder</name>
+    <description>
+      LDraw MPD Author.
+      YAML Model -> .MPD File.
+    </description>
+  </role>
+</poml>
+
+<!-- ================================================================= -->
+<!-- SCENE 2: OUTPUT BLOCK 1 (YAML) -->
+<!-- ================================================================= -->
+# BLOCK 1: LEGOS MODEL
+title: "Grocery Checkout"
+entities:
+  - id: "e_marge"
+    type: "character"
+    name: "Marge Simpson"
+
+goals:
+  - id: "g_protect_maggie"
+    owner: "e_marge"
+
+shifts:
+  - id: "s_maggie_scanned"
+    causes: ["o_mispriced_baby"]
+
+---
+<!-- ================================================================= -->
+<!-- SCENE 3: OUTPUT BLOCK 2 (MPD) -->
+<!-- ================================================================= -->
+# BLOCK 2: LDRAW SCENE
+0 FILE scene_05.mpd
+0 Name: Grocery Checkout
+0 Author: Grace
+0 LEGOS FRAMEWORK:
+0 Goal: Keep Maggie safe
+0 //
+0 STEP 01: FLOOR
+1  7   -80    0   -20   1 0 0   0 1 0   0 0 1  parts/3024.dat
+0 STEP
+0 STEP 08: MARGE MINIFIGURE
+0 // Minifig assembly...
+0 STEP
+0 NOFILE
+<!-- END OF TAPE C -->`;
+
+    // --- 2. CONFIGURATION & STATE ---
+    const canvas = document.getElementById('mainCanvas');
+    const ctx = canvas.getContext('2d');
+    const playBtn = document.getElementById('playBtn');
+    const statusText = document.getElementById('status-text');
+    const systemName = document.getElementById('system-name');
+    const progressBar = document.getElementById('progressBar');
+    const speedDisplay = document.getElementById('speed-display');
+    const fxBtn = document.getElementById('fxBtn');
+    const monitor = document.getElementById('monitor');
+    const root = document.documentElement;
+
+    // THEMES (Color Palettes)
+    const CHANNELS = {
+        A: { primary: '#58a6ff', text: 'SYSTEM :: ARCHITECT_v8.0', content: CONTENT_A },
+        B: { primary: '#f0883e', text: 'SYSTEM :: LEGOS_GPT_v2.1', content: CONTENT_B }, // Amber
+        C: { primary: '#bc8cff', text: 'SYSTEM :: DUAL_CORE_v1.0', content: CONTENT_C }  // Purple
+    };
+
+    // VISUAL STYLES (FX)
+    const VISUAL_STYLES = [
+        { name: "DEF", bg: "#05070a", blur: "0.5px", sat: "100%", con: "100%", scan: 0.03 },
+        { name: "NOIR", bg: "#000000", blur: "0px", sat: "0%", con: "140%", scan: 0.1 },
+        { name: "RETRO", bg: "#0a1a0a", blur: "2px", sat: "120%", con: "110%", scan: 0.15 },
+        { name: "BLUE", bg: "#001020", blur: "0.5px", sat: "80%", con: "100%", scan: 0.05 }
+    ];
+
+    // Colors for syntax
+    const COLORS = {
+        comment: '#8b949e',
+        tag: '#7ee787',
+        bracket: '#d2a8ff',
+        string: '#a5d6ff',
+        keyword: '#ff7b72',
+        text: '#e6edf3',
+        slateBg: '#e6edf3', // Inverted for headers
+        slateText: '#05070a'
+    };
+
+    // State
+    let currentChannel = 'A';
+    let currentStyleIdx = 0;
+    let isPlaying = true;
+    let scrollY = 0;
+    let speed = 1.0;
+    let animationId;
+    let mediaRecorder;
+    let recordedChunks = [];
+    
+    // Layout
+    const fontSize = 14;
+    const lineHeight = 24;
+    const paddingLeft = 40;
+    const paddingTop = 60;
+    
+    // Parsed Data
+    let lines = [];
+    let totalContentHeight = 0;
+
+    // --- 3. ADVANCED PARSER (SLATE DETECTION) ---
+    
+    function parseContent(rawText) {
+        const rawLines = rawText.split('\n');
+        
+        return rawLines.map(line => {
+            const trimmed = line.trim();
+            
+            // 1. SLATE HEADER DETECTION (=== SCENE X ===)
+            if (trimmed.includes('=== SCENE')) {
+                // Return special object for Slate rendering
+                return [{ 
+                    text: trimmed.replace(/<!--|-->|=/g, '').trim(), 
+                    type: 'slate' 
+                }];
+            }
+
+            // 2. Standard Tokenization
+            const tokens = [];
+            
+            // Comments
+            if (trimmed.startsWith('<!--') || trimmed.startsWith('//') || trimmed.startsWith('# ')) {
+                return [{ text: line, color: COLORS.comment }];
+            }
+            
+            // Keyword Lines
+            if (trimmed.startsWith('IDENTITY') || trimmed.startsWith('MODULE') || trimmed.startsWith('DIRECTIVE') || trimmed.startsWith('✅') || trimmed.startsWith('OUTPUT_FORMAT')) {
+                return [{ text: line, color: COLORS.keyword }];
+            }
+
+            // Regex for XML/YAML/Code
+            const regex = /(<!--.*?-->|<\/?[a-zA-Z0-9- _]+>|\[[a-zA-Z0-9- _]+\]|"[^"]*"|^\s*[a-zA-Z0-9_-]+:|^\s*-\s)/g;
+            let match;
+            let lastIndex = 0;
+            
+            while ((match = regex.exec(line)) !== null) {
+                if (match.index > lastIndex) {
+                    tokens.push({ text: line.substring(lastIndex, match.index), color: COLORS.text });
+                }
+                
+                const token = match[0];
+                let color = COLORS.text;
+                
+                if (token.startsWith('<!--') || token.startsWith('#')) color = COLORS.comment;
+                else if (token.startsWith('<')) color = COLORS.tag;
+                else if (token.startsWith('[')) color = COLORS.bracket;
+                else if (token.startsWith('"')) color = COLORS.string;
+                else if (token.includes(':')) color = COLORS.keyword;
+                else if (token.trim() === '-') color = COLORS.keyword;
+                
+                tokens.push({ text: token, color: color });
+                lastIndex = regex.lastIndex;
+            }
+            
+            if (lastIndex < line.length) {
+                tokens.push({ text: line.substring(lastIndex), color: COLORS.text });
+            }
+            
+            return tokens.length > 0 ? tokens : [{text: line, color: COLORS.text}];
+        });
+    }
+
+    // --- 4. CORE LOGIC ---
+
+    function switchChannel(channel) {
+        if (channel === currentChannel) return;
+        currentChannel = channel;
+        const config = CHANNELS[channel];
+
+        // UI Updates
+        ['A','B','C'].forEach(c => {
+            document.getElementById(`btn${c}`).classList.toggle('active-channel', c === channel);
+        });
+
+        // Theme Update
+        root.style.setProperty('--active-primary', config.primary);
+        root.style.setProperty('--active-dim', `${config.primary}26`); // 15% opacity hex
+        
+        systemName.innerText = config.text;
+        lines = parseContent(config.content);
+        restart();
+    }
+
+    function toggleFX() {
+        currentStyleIdx = (currentStyleIdx + 1) % VISUAL_STYLES.length;
+        const style = VISUAL_STYLES[currentStyleIdx];
+        
+        fxBtn.innerText = `FX: ${style.name}`;
+        
+        // Apply CSS Variables
+        root.style.setProperty('--bg-color', style.bg);
+        root.style.setProperty('--crt-blur', style.blur);
+        root.style.setProperty('--saturation', style.sat);
+        root.style.setProperty('--contrast', style.con);
+        root.style.setProperty('--scanline-opacity', style.scan);
+    }
+
+    function adjustSpeed(delta) {
+        speed = Math.max(0.1, Math.min(5.0, speed + delta));
+        // Round to 1 decimal to avoid FP errors
+        speed = Math.round(speed * 10) / 10;
+        speedDisplay.innerText = speed.toFixed(1) + "x";
+    }
+
+    // --- 5. RENDERER ---
+
+    function resizeCanvas() {
+        const dpr = window.devicePixelRatio || 1;
+        const rect = canvas.getBoundingClientRect();
+        canvas.width = rect.width * dpr;
+        canvas.height = rect.height * dpr;
+        ctx.scale(dpr, dpr);
+        ctx.font = `bold ${fontSize}px 'JetBrains Mono', 'Courier New', monospace`;
+    }
+
+    function draw() {
+        const width = canvas.width / (window.devicePixelRatio || 1);
+        const height = canvas.height / (window.devicePixelRatio || 1);
+        totalContentHeight = lines.length * lineHeight + paddingTop + 200;
+
+        // Clear
+        const style = VISUAL_STYLES[currentStyleIdx];
+        ctx.fillStyle = style.bg;
+        ctx.fillRect(0, 0, width, height);
+
+        // Calculate Visibility
+        const startLine = Math.floor((scrollY - paddingTop) / lineHeight);
+        const visibleLines = Math.ceil(height / lineHeight);
+        const renderStart = Math.max(0, startLine - 1);
+        const renderEnd = Math.min(lines.length, startLine + visibleLines + 2);
+
+        // Active Color
+        const accent = CHANNELS[currentChannel].primary;
+
+        for (let i = renderStart; i < renderEnd; i++) {
+            const lineTokens = lines[i];
+            const y = paddingTop + (i * lineHeight) - scrollY;
+            
+            // Special Rendering for Slates (Headers)
+            if (lineTokens[0].type === 'slate') {
+                const text = lineTokens[0].text;
+                
+                // Draw Slate Box
+                ctx.fillStyle = accent;
+                ctx.fillRect(20, y - fontSize + 4, width - 40, fontSize + 8);
+                
+                // Draw Slate Text (Inverted)
+                ctx.fillStyle = style.bg; // Background color text
+                ctx.font = `bold ${fontSize}px sans-serif`; // Sans for headers
+                ctx.fillText(text, paddingLeft + 10, y + 2);
+                
+                // Reset Font
+                ctx.font = `bold ${fontSize}px 'JetBrains Mono', monospace`;
+                continue;
+            }
+
+            let x = paddingLeft;
+            lineTokens.forEach(token => {
+                ctx.fillStyle = token.color;
+                
+                // Override keyword color with theme primary
+                if (token.color === COLORS.keyword) ctx.fillStyle = accent;
+                
+                // Glow Logic
+                if (token.color === COLORS.tag || token.color === COLORS.keyword || token.color === COLORS.bracket) {
+                     ctx.shadowColor = ctx.fillStyle;
+                     ctx.shadowBlur = style.name === 'RETRO' ? 8 : 4;
+                } else {
+                    ctx.shadowBlur = 0;
+                }
+                
+                ctx.fillText(token.text, x, y);
+                x += ctx.measureText(token.text).width;
+            });
+            ctx.shadowBlur = 0;
+        }
+
+        // Scanlines (Procedural)
+        if (style.name !== 'NOIR') {
+            ctx.fillStyle = `rgba(255, 255, 255, ${style.scan})`;
+            for (let i = 0; i < height; i += 4) {
+                ctx.fillRect(0, i, width, 1);
+            }
+        }
+        
+        // Physics
+        if (isPlaying) {
+            scrollY += speed;
+            const progress = Math.min((scrollY / (totalContentHeight - height)) * 100, 100);
+            progressBar.style.width = `${progress}%`;
+            
+            statusText.innerText = `PLAYING // SPEED: ${speed.toFixed(1)}x // LINE: ${Math.floor(scrollY/lineHeight)}`;
+
+            if (scrollY >= totalContentHeight - height) {
+                isPlaying = false;
+                playBtn.innerText = "RESTART";
+                playBtn.onclick = restart;
+                statusText.innerText = "END OF TAPE";
+                if(mediaRecorder && mediaRecorder.state === 'recording') stopRecording();
+            }
+        }
+
+        animationId = requestAnimationFrame(draw);
+    }
+
+    // --- 6. INTERACTION & RECORDING ---
+
+    canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        if (isPlaying) togglePlay();
+        
+        const height = canvas.height / (window.devicePixelRatio || 1);
+        const maxScroll = Math.max(0, totalContentHeight - height);
+        
+        scrollY += e.deltaY;
+        if (scrollY < 0) scrollY = 0;
+        if (scrollY > maxScroll) scrollY = maxScroll;
+
+        const progress = Math.min((scrollY / maxScroll) * 100, 100);
+        progressBar.style.width = `${progress}%`;
+        statusText.innerText = `MANUAL // LINE: ${Math.floor(scrollY/lineHeight)}`;
+    }, { passive: false });
+
+    function startRecording() {
+        try {
+            const stream = canvas.captureStream(30);
+            let options = { mimeType: 'video/webm;codecs=vp9' };
+            if (!MediaRecorder.isTypeSupported(options.mimeType)) options = { mimeType: 'video/webm' };
+
+            mediaRecorder = new MediaRecorder(stream, options);
+            recordedChunks = [];
+            mediaRecorder.ondataavailable = e => { if (e.data.size > 0) recordedChunks.push(e.data); };
+            mediaRecorder.onstop = () => {
+                document.body.classList.remove('recording');
+                saveRecording();
+                statusText.innerText = "EXPORT COMPLETE";
+            };
+
+            document.body.classList.add('recording');
+            mediaRecorder.start();
+            restart(); 
+        } catch (err) {
+            console.error(err);
+            statusText.innerText = "REC ERROR";
+        }
+    }
+
+    function stopRecording() { if(mediaRecorder) mediaRecorder.stop(); }
+    
+    function saveRecording() {
+        const blob = new Blob(recordedChunks, { type: 'video/webm' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.style.display = 'none';
+        a.href = url;
+        a.download = `LEGOS_${currentChannel}_${VISUAL_STYLES[currentStyleIdx].name}.webm`;
+        document.body.appendChild(a);
+        a.click();
+        window.URL.revokeObjectURL(url);
+    }
+
+    function togglePlay() {
+        if (playBtn.innerText === "RESTART") { restart(); return; }
+        isPlaying = !isPlaying;
+        playBtn.innerText = isPlaying ? "PAUSE" : "PLAY";
+        statusText.innerText = isPlaying ? "RESUMING" : "PAUSED";
+    }
+
+    function restart() {
+        scrollY = 0;
+        isPlaying = true;
+        playBtn.innerText = "PAUSE";
+        playBtn.onclick = togglePlay;
+    }
+
+    // Init
+    window.onload = () => {
+        lines = parseContent(CONTENT_A);
+        resizeCanvas();
+        draw();
+    };
+    window.onresize = resizeCanvas;
+</script>
+</body>
+</html>
